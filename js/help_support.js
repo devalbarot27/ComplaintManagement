@@ -57,22 +57,10 @@ function initHelpSupportFormValidation() {
 
     form.addEventListener('submit', function (e) {
         const errors = validate(form, helpSupportConstraints()) || {};
-        const resourceType = helpSupportResourceType();
-        const url = form.querySelector('[name="resource_url"]').value.trim();
         const fileInput = form.querySelector('[name="attachment"]');
         const hasFile = fileInput && fileInput.files && fileInput.files.length > 0;
-        const hasExisting = document.getElementById('helpSupportHasAttachment').value === '1';
 
-        if (resourceType === 'url') {
-            if (url === '') {
-                errors.resource_url = ['URL is required'];
-            } else if (!/^https?:\/\/.+/i.test(url)) {
-                errors.resource_url = ['Enter a valid URL starting with http:// or https://'];
-            }
-        } else if (!hasFile && !hasExisting) {
-            errors.attachment = ['Attachment is required.'];
-        }
-        if (resourceType === 'attachment' && hasFile && fileInput.files[0].size > 10 * 1024 * 1024) {
+        if (hasFile && fileInput.files[0].size > 10 * 1024 * 1024) {
             errors.attachment = ['Attachment must be 10 MB or smaller.'];
         }
 
@@ -131,28 +119,6 @@ function initHelpSupportDatatable() {
     });
 }
 
-function helpSupportResourceType() {
-    const selected = document.querySelector('input[name="resource_type"]:checked');
-    return selected ? selected.value : 'attachment';
-}
-
-function toggleHelpSupportResourceFields() {
-    const attachmentGroup = document.getElementById('helpSupportAttachmentGroup');
-    const urlGroup = document.getElementById('helpSupportUrlGroup');
-    const fileInput = document.getElementById('helpSupportAttachment');
-    const urlInput = document.getElementById('helpSupportUrl');
-    if (!attachmentGroup || !urlGroup || !fileInput || !urlInput) {
-        return;
-    }
-
-    const type = helpSupportResourceType();
-
-    attachmentGroup.style.display = type === 'attachment' ? '' : 'none';
-    urlGroup.style.display = type === 'url' ? '' : 'none';
-    fileInput.disabled = type !== 'attachment';
-    urlInput.disabled = type !== 'url';
-}
-
 function showHelpSupportCurrentFile(record) {
     const wrap = document.getElementById('helpSupportCurrentFile');
     const hasAttachment = document.getElementById('helpSupportHasAttachment');
@@ -177,14 +143,6 @@ function showHelpSupportCurrentFile(record) {
     wrap.textContent = '';
 }
 
-function setHelpSupportResourceType(type) {
-    const radio = document.querySelector('input[name="resource_type"][value="' + type + '"]');
-    if (radio) {
-        radio.checked = true;
-    }
-    toggleHelpSupportResourceFields();
-}
-
 function fillHelpSupportForm(record) {
     const form = document.getElementById('helpSupportForm');
     if (!form || !record) {
@@ -203,10 +161,7 @@ function fillHelpSupportForm(record) {
     form.querySelector('[name="title"]').value = record.title || '';
     form.querySelector('[name="description"]').value = record.description || '';
     form.querySelector('[name="qty"]').value = record.qty !== undefined && record.qty !== null ? record.qty : '';
-    form.querySelector('[name="resource_url"]').value = record.resource_url || '';
     form.querySelector('[name="attachment"]').value = '';
-    const hasFile = record.attachment_name && record.attachment_path;
-    setHelpSupportResourceType(hasFile ? 'attachment' : (record.resource_url ? 'url' : 'attachment'));
     showHelpSupportCurrentFile(record);
 }
 
@@ -219,7 +174,6 @@ function resetHelpSupportForm() {
     document.getElementById('helpSupportRecordId').value = '';
     document.getElementById('helpSupportFormModeLabel').textContent = 'Add Help & Support';
     document.getElementById('submitHelpSupportBtn').innerHTML = '<i class="bi bi-check-lg"></i> Save Help & Support';
-    setHelpSupportResourceType('attachment');
     showHelpSupportCurrentFile(null);
     form.querySelectorAll('.is-invalid').forEach(function (el) {
         el.classList.remove('is-invalid');
@@ -245,23 +199,6 @@ function closeHelpSupportFormPanel() {
 function bootHelpSupportPage() {
     initHelpSupportFormValidation();
     initHelpSupportDatatable();
-    toggleHelpSupportResourceFields();
-
-    document.querySelectorAll('input[name="resource_type"]').forEach(function (radio) {
-        radio.addEventListener('change', function () {
-            toggleHelpSupportResourceFields();
-            ['attachment', 'resource_url', 'resource_type'].forEach(function (field) {
-                const msg = document.querySelector('.validation-msg[data-field="' + field + '"]');
-                const input = document.querySelector('[name="' + field + '"]');
-                if (msg) {
-                    msg.textContent = '';
-                }
-                if (input) {
-                    input.classList.remove('is-invalid');
-                }
-            });
-        });
-    });
 
     document.getElementById('cancelHelpSupportForm')?.addEventListener('click', closeHelpSupportFormPanel);
     document.getElementById('closeHelpSupportForm')?.addEventListener('click', closeHelpSupportFormPanel);

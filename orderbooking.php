@@ -51,16 +51,39 @@ $freightPercentage = 4;
             display: none;
         }
 
-        #dealerAddressDiv.is-visible,
-        #endCustomerAddressDiv.is-visible {
-            display: contents;
-        }
+        #dealerAddressDiv,
+#endCustomerAddressDiv {
+    display: none;
+}
 
-        #dealerFullAddress {
-            resize: none;
-            min-height: 50px;
-            background-color: #ededed;
-        }
+#dealerAddressDiv.is-visible,
+#endCustomerAddressDiv.is-visible {
+    display: grid;
+    gap: 16px;
+    width: 100%;
+    min-width: 0;
+    align-items: start;
+}
+
+#dealerAddressDiv .form-group,
+#endCustomerAddressDiv .form-group {
+    min-width: 0;
+    width: 100%;
+    margin-bottom: 0;
+}
+
+       #dealerFullAddress {
+    resize: none;
+    width: 100%;
+    height: 100px;
+    min-height: 100px;
+    max-height: 100px;
+    box-sizing: border-box;
+    background-color: #ededed;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overflow-wrap: anywhere;
+}
 
         .delivery-date-group {
             position: relative;
@@ -234,6 +257,32 @@ $freightPercentage = 4;
             color: #94a3b8 !important;
             background: #f8fafc !important;
         }
+
+        /* Customer master Select2 */
+#customer_master + .select2-container {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+}
+
+#customer_master + .select2-container .select2-selection--single {
+    height: 38px !important;
+    overflow: hidden;
+    box-sizing: border-box;
+}
+
+#customer_master + .select2-container .select2-selection__rendered {
+    display: block !important;
+    max-width: 100%;
+    overflow: hidden !important;
+    white-space: nowrap !important;
+    text-overflow: ellipsis !important;
+    line-height: 36px !important;
+}
+
+#customer_master + .select2-container .select2-selection__arrow {
+    height: 36px !important;
+}
     </style>
 </head>
 
@@ -389,11 +438,7 @@ $freightPercentage = 4;
                                     <option value="">Select</option>
                                 </select>
                             </div>
-                            <div class="form-group">
-                                <label for="dealerFullAddress">Address</label>
-                                <textarea class="form-control" id="dealerFullAddress" rows="2" readonly
-                                    placeholder="Select a dealer address"></textarea>
-                            </div>
+                           
                         </div>
                     <?php
                     } else {
@@ -406,11 +451,7 @@ $freightPercentage = 4;
                                     <option value="">Select</option>
                                 </select>
                             </div>
-                            <div class="form-group">
-                                <label for="dealerFullAddress">Address</label>
-                                <textarea class="form-control" id="dealerFullAddress" rows="2" readonly
-                                    placeholder="Select a dealer address"></textarea>
-                            </div>
+                         
                         </div>
                     <?php
                     }
@@ -817,6 +858,7 @@ $freightPercentage = 4;
         syncOrderTypeProductUi();
 
         $('#customer_master').select2({
+            width: '100%',
             placeholder: 'Search Customer',
             allowClear: true,
             ajax: {

@@ -78,7 +78,7 @@ if (!$record) {
                 record_details_field('Added By', help_support_added_by_label($record), 'col-md-4');
             }
             record_details_field('Description', (string) ($record['description'] ?? ''), 'col-12', true);
-            record_details_field('Attachment / URL', help_support_resource_html($record), 'col-12', false, true);
+            record_details_field('Attachment', help_support_resource_html($record), 'col-12', false, true);
             record_details_section_end();
 
             record_details_section_start(2, 'Audit Trail', 'Creation and update history', true);

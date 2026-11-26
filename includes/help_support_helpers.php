@@ -215,7 +215,7 @@ function help_support_has_upload(?array $file): bool
         && is_uploaded_file((string) ($file['tmp_name'] ?? ''));
 }
 
-function help_support_validate(PDO $conn, array $data, bool $hasFile, bool $hasExistingFile): ?string
+function help_support_validate(PDO $conn, array $data): ?string
 {
     require_once __DIR__ . '/outlook_email_helpers.php';
 
@@ -239,25 +239,6 @@ function help_support_validate(PDO $conn, array $data, bool $hasFile, bool $hasE
     }
     if ((int) $data['qty'] > 999999) {
         return 'Qty cannot exceed 999999.';
-    }
-
-    $resourceType = (string) ($data['resource_type'] ?? '');
-    if ($resourceType === 'url') {
-        if ($data['resource_url'] === '') {
-            return 'URL is required.';
-        }
-        if (!help_support_valid_url($data['resource_url'])) {
-            return 'Enter a valid URL starting with http:// or https://.';
-        }
-
-        return null;
-    }
-
-    if ($resourceType !== 'attachment') {
-        return 'Select Attachment or URL.';
-    }
-    if (!$hasFile && !$hasExistingFile) {
-        return 'Attachment is required.';
     }
 
     return null;

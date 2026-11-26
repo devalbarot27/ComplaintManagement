@@ -5600,7 +5600,7 @@ class orderClass
                     . '" class="btn btn-sm btn-outline-dark mt-2" title="View">'
                     . '<i class="fa fa-eye"></i></a>';
 
-                if ($this->canShowRecentOrderRepush(
+                if ( !in_array($approvalStatus, ['approved', 'rejected'], true) && $this->canShowRecentOrderRepush(
                     $orderNumber,
                     $orderStatusLabel,
                     $orderDateRaw,
@@ -5976,6 +5976,11 @@ class orderClass
             return false;
         }
 
+         if (strcasecmp(trim($approvalStatus), 'rejected') !== 0) {
+            return false;
+        }
+
+
         if (trim($orderNumber) !== '') {
             return false;
         }
@@ -6254,7 +6259,7 @@ class orderClass
 
             $result[] = [
                 'id'   => $row->adr_code,
-                'text' => $row->cuname . ' - [' . $row->adr_code . ']',
+                'text' => $row->cuname . ' - [' . $row->adr_code .' ] - [ ' . $row->st1 .' '.$row->st2 .' ' .$row->city .' ' .$row->pin . ']',
                 'address' => $address,
             ];
         }

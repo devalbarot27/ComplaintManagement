@@ -31,20 +31,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_help_support']
     } elseif (!$isEdit && !$canAdd) {
         $error_message = 'Access denied. You do not have permission to add Help & Support items.';
     } else {
-        $isUrl = $data['resource_type'] === 'url';
         $upload = $_FILES['attachment'] ?? null;
-        $uploadError = $isUrl ? null : help_support_upload_error($upload);
-        $hasNewFile = !$isUrl && help_support_has_upload($upload);
-        $hasExistingFile = !$isUrl
-            && $existing !== null
+        $uploadError = help_support_upload_error($upload);
+        $hasNewFile = help_support_has_upload($upload);
+        $hasExistingFile = $existing !== null
             && trim((string) ($existing['attachment_path'] ?? '')) !== ''
             && !$hasNewFile;
-        if ($isUrl) {
-            $data['resource_url'] = trim((string) $data['resource_url']);
-            $data['remove_attachment'] = true;
-        } else {
-            $data['resource_url'] = '';
-        }
+        $data['resource_url'] = $isEdit ? trim((string) ($existing['resource_url'] ?? '')) : '';
+        $data['remove_attachment'] = false;
 
         if ($isEdit && $existing === null) {
             $error_message = 'Record not found or already deleted.';
@@ -55,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_help_support']
         } else {
             require_once __DIR__ . '/includes/outlook_email_helpers.php';
             $data['category'] = outlook_email_canonical_category($obconn, $data['category']);
-            $validationError = help_support_validate($obconn, $data, $hasNewFile, $hasExistingFile);
+            $validationError = help_support_validate($obconn, $data);
             if ($validationError !== null) {
                 $error_message = $validationError;
             }
@@ -197,7 +191,7 @@ $categoryOptions = outlook_email_configured_categories($obconn);
                         <div class="complaint-form-header__icon"><i class="bi bi-question-circle"></i></div>
                         <div>
                             <h2 class="complaint-form-header__title" id="helpSupportFormModeLabel">Add Help &amp; Support</h2>
-                            <p class="complaint-form-header__subtitle">Choose a category, then add an attachment or a URL.</p>
+                            <p class="complaint-form-header__subtitle">Choose a category. An attachment is optional.</p>
                         </div>
                     </div>
                 </div>
@@ -237,31 +231,12 @@ $categoryOptions = outlook_email_configured_categories($obconn);
                                     <textarea class="form-control" name="description" id="helpSupportDescription" rows="4" maxlength="4000" placeholder="Enter description"></textarea>
                                     <div class="text-danger validation-msg" data-field="description"></div>
                                 </div>
-                                <div class="col-12 form-group">
-                                    <label class="form-label">Attachment / URL <span class="text-danger">*</span></label>
-                                    <div class="d-flex flex-wrap gap-4">
-                                        <div class="form-check">
-                                            <input class="form-check-input" type="radio" name="resource_type" id="helpSupportTypeAttachment" value="attachment" checked>
-                                            <label class="form-check-label" for="helpSupportTypeAttachment">Attachment</label>
-                                        </div>
-                                        <div class="form-check">
-                                            <input class="form-check-input" type="radio" name="resource_type" id="helpSupportTypeUrl" value="url">
-                                            <label class="form-check-label" for="helpSupportTypeUrl">URL</label>
-                                        </div>
-                                    </div>
-                                    <div class="text-danger validation-msg" data-field="resource_type"></div>
-                                </div>
                                 <div class="col-md-6 form-group" id="helpSupportAttachmentGroup">
-                                    <label class="form-label" for="helpSupportAttachment">Attachment <span class="text-danger">*</span></label>
+                                    <label class="form-label" for="helpSupportAttachment">Attachment</label>
                                     <input type="file" class="form-control" name="attachment" id="helpSupportAttachment" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.mp4,.webm">
-                                    <div class="form-text">PDF, JPG, PNG, DOC, DOCX, XLS, XLSX, MP4, or WEBM. Maximum 10 MB.</div>
+                                    <div class="form-text">Optional. PDF, JPG, PNG, DOC, DOCX, XLS, XLSX, MP4, or WEBM. Maximum 10 MB.</div>
                                     <div id="helpSupportCurrentFile" class="small mt-2" style="display:none;"></div>
                                     <div class="text-danger validation-msg" data-field="attachment"></div>
-                                </div>
-                                <div class="col-md-6 form-group" id="helpSupportUrlGroup" style="display:none;">
-                                    <label class="form-label" for="helpSupportUrl">URL <span class="text-danger">*</span></label>
-                                    <input type="url" class="form-control" name="resource_url" id="helpSupportUrl" maxlength="500" placeholder="https://" disabled>
-                                    <div class="text-danger validation-msg" data-field="resource_url"></div>
                                 </div>
                             </div>
                         </section>
@@ -293,7 +268,7 @@ $categoryOptions = outlook_email_configured_categories($obconn);
                                 <th width="16%">Added By</th>
                                 <?php } ?>
                                 <th width="14%">Created At</th>
-                                <th width="24%">Attachment / URL</th>
+                                <th width="24%">Attachment</th>
                                 <th width="14%">Action</th>
                             </tr>
                         </thead>
