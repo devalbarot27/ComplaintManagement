@@ -915,7 +915,7 @@ if (!empty($_SESSION['approval_success_modal']) && is_array($_SESSION['approval_
                                 <div class="approval-detail-value" id="viewHelpDescription" style="white-space: pre-wrap;"></div>
                             </div>
                             <div class="col-12 form-group">
-                                <label class="form-label">Attachment</label>
+                                <label class="form-label">Attachment / URL</label>
                                 <div class="approval-detail-value" id="viewHelpResource"></div>
                             </div>
                             <div class="col-md-6 form-group">
