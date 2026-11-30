@@ -76,6 +76,23 @@ function help_support_added_by_label(array $row): string
     return $name !== '' ? $name : '-';
 }
 
+function help_support_approval_user_label(array $row): string
+{
+    $name = trim((string) ($row['approval_user_name'] ?? ''));
+    if ($name !== '') {
+        return $name;
+    }
+
+    $username = trim((string) ($row['approval_user_username'] ?? ''));
+    if ($username !== '') {
+        return $username;
+    }
+
+    $approvedBy = trim((string) ($row['approved_by'] ?? ''));
+
+    return $approvedBy !== '' ? $approvedBy : '-';
+}
+
 function help_support_allowed_extensions(): array
 {
     return ['pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx', 'mp4', 'webm'];
@@ -115,7 +132,24 @@ function help_support_ensure_schema(PDO $conn): void
     help_support_add_column($conn, 'approval_remarks', 'TEXT NULL');
     help_support_add_column($conn, 'approved_by', 'VARCHAR(150) NULL');
     help_support_add_column($conn, 'approved_at', 'TIMESTAMP NULL');
+    help_support_add_column($conn, 'delivery_remarks', 'TEXT NULL');
+    help_support_add_column($conn, 'delivered_by', 'VARCHAR(150) NULL');
+    help_support_add_column($conn, 'delivered_at', 'TIMESTAMP NULL');
     $conn->exec('ALTER TABLE help_support ALTER COLUMN category TYPE VARCHAR(100)');
+    $conn->exec("
+        CREATE TABLE IF NOT EXISTS help_support_status_history (
+            id SERIAL PRIMARY KEY,
+            help_support_id INTEGER NOT NULL,
+            status VARCHAR(20) NOT NULL,
+            remarks TEXT NULL,
+            updated_by VARCHAR(150) NULL,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    ");
+    $conn->exec('
+        CREATE INDEX IF NOT EXISTS help_support_status_history_item_idx
+        ON help_support_status_history (help_support_id, updated_at, id)
+    ');
 
     $ensured = true;
 }
@@ -145,6 +179,7 @@ function help_support_status_label(string $status): string
         'pending' => 'Pending',
         'approved' => 'Approved',
         'rejected' => 'Rejected',
+        'delivered' => 'Delivered',
     ];
 
     return $labels[$status] ?? 'Pending';
@@ -309,11 +344,18 @@ function help_support_get_by_id(PDO $conn, int $id): ?array
             h.approval_remarks,
             h.approved_by,
             h.approved_at,
-            um.name AS added_by_name
+            h.delivery_remarks,
+            h.delivered_by,
+            h.delivered_at,
+            um.name AS added_by_name,
+            approver.name AS approval_user_name,
+            approver.username AS approval_user_username
         FROM help_support h
         LEFT JOIN user_master um
             ON TRIM(um.username) = TRIM(h.created_by)
            AND um.deleted_at IS NULL
+        LEFT JOIN user_master approver
+            ON approver.id = h.l2_approver_id
         WHERE h.id = :id
           AND h.deleted_at IS NULL
           ' . $scope['sql'] . '
@@ -366,6 +408,7 @@ function help_support_search_filter(string $searchValue): array
         'pending' => 'Pending',
         'approved' => 'Approved',
         'rejected' => 'Rejected',
+        'delivered' => 'Delivered',
     ];
     $statusIndex = 0;
     foreach ($statusLabels as $slug => $label) {
@@ -413,7 +456,8 @@ function help_support_entry_actions(int $id, array $permissions = [], string $ap
 {
     $permissions = help_support_normalize_action_permissions($permissions);
     $encodedId = base64_encode((string) $id);
-    $canEditRecord = !in_array($approvalStatus, ['approved', 'rejected'], true);
+    $canEditRecord = !in_array($approvalStatus, ['approved', 'rejected', 'delivered'], true);
+    $canDeliver = $approvalStatus === 'approved' && $permissions['view'];
     $html = '<div class="d-flex gap-1">';
 
     if ($permissions['view']) {
@@ -429,6 +473,14 @@ function help_support_entry_actions(int $id, array $permissions = [], string $ap
             <button type="button" class="btn btn-sm btn-outline-dark edit-help-support-btn"
                 data-id="' . $id . '" title="Edit">
                 <i class="bi bi-pencil"></i>
+            </button>';
+    }
+
+    if ($canDeliver) {
+        $html .= '
+            <button type="button" class="btn btn-sm btn-outline-dark deliver-help-support-btn"
+                data-id="' . $id . '" title="Deliver">
+                <i class="bi bi-truck"></i>
             </button>';
     }
 
@@ -591,7 +643,7 @@ function help_support_insert(PDO $conn, array $data, string $createdBy): int
             :category, :title, :description, :qty, :attachment_path, :attachment_name, :resource_url,
             :created_by, :l2_approver_id, \'pending\', CURRENT_TIMESTAMP
         )
-        RETURNING id
+        RETURNING id, created_at
     ');
     help_support_bind_record($stmt, $data);
     $stmt->bindValue(':created_by', $createdBy);
@@ -601,7 +653,27 @@ function help_support_insert(PDO $conn, array $data, string $createdBy): int
         $stmt->bindValue(':l2_approver_id', null, PDO::PARAM_NULL);
     }
     $stmt->execute();
-    $id = (int) $stmt->fetchColumn();
+    $inserted = $stmt->fetch(PDO::FETCH_ASSOC);
+    $id = (int) ($inserted['id'] ?? 0);
+
+    if ($id > 0) {
+        try {
+            $creator = help_support_creator_user($conn, $createdBy);
+            help_support_status_history_insert(
+                $conn,
+                $id,
+                'pending',
+                '',
+                help_support_history_person_label([
+                    'created_by' => $createdBy,
+                    'added_by_name' => (string) ($creator['name'] ?? ''),
+                ]),
+                (string) ($inserted['created_at'] ?? '')
+            );
+        } catch (Throwable $e) {
+            error_log('help_support_insert history: ' . $e->getMessage());
+        }
+    }
 
     if ($id > 0 && $approverId !== null) {
         try {
@@ -882,9 +954,20 @@ function help_support_apply_l2_decision(
     $update->bindValue(':approved_by', $actorName !== '' ? $actorName : null, $actorName !== '' ? PDO::PARAM_STR : PDO::PARAM_NULL);
     $update->bindValue(':id', $id, PDO::PARAM_INT);
     $update->bindValue(':approver_id', $actorUserId, PDO::PARAM_INT);
+    try {
+        help_support_status_history_seed($conn, $id);
+    } catch (Throwable $e) {
+        error_log('help_support_apply_l2_decision history: ' . $e->getMessage());
+    }
     $update->execute();
     if ($update->rowCount() < 1) {
         return $failed;
+    }
+
+    try {
+        help_support_status_history_insert($conn, $id, $status, $remarks, $actorName, '');
+    } catch (Throwable $e) {
+        error_log('help_support_apply_l2_decision history: ' . $e->getMessage());
     }
 
     help_support_notify_creator_decision($conn, $row, $status, $remarks);
@@ -1078,4 +1161,353 @@ function help_support_send_decision_email(
         'sent' => $sent,
         'note' => $sent ? '' : 'The decision email could not be sent.',
     ];
+}
+
+/**
+ * Mark an approved inquiry as delivered and email the person who added it.
+ *
+ * @return array{ok: bool, error: string, email_sent: bool, email_note: string}
+ */
+function help_support_mark_delivered(
+    PDO $conn,
+    int $id,
+    string $remarks,
+    int $actorUserId,
+    string $actorName
+): array {
+    $failed = [
+        'ok' => false,
+        'error' => 'This inquiry is not approved.',
+        'email_sent' => false,
+        'email_note' => '',
+    ];
+    if ($id <= 0) {
+        return $failed;
+    }
+
+    help_support_ensure_schema($conn);
+    $row = help_support_get_by_id($conn, $id);
+    if ($row === null || (string) ($row['approval_status'] ?? '') !== 'approved') {
+        return $failed;
+    }
+
+    $remarks = trim($remarks);
+    if ($remarks === '') {
+        $failed['error'] = 'Remarks are required.';
+        return $failed;
+    }
+    if (strlen($remarks) > 4000) {
+        $failed['error'] = 'Remarks cannot exceed 4000 characters.';
+        return $failed;
+    }
+
+    $scope = help_support_visibility_sql();
+    $update = $conn->prepare('
+        UPDATE help_support
+        SET approval_status = \'delivered\',
+            delivery_remarks = :remarks,
+            delivered_by = :delivered_by,
+            delivered_at = CURRENT_TIMESTAMP,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = :id
+          AND deleted_at IS NULL
+          AND approval_status = \'approved\'
+          ' . $scope['sql'] . '
+    ');
+    $update->bindValue(':remarks', $remarks !== '' ? $remarks : null, $remarks !== '' ? PDO::PARAM_STR : PDO::PARAM_NULL);
+    $actorName = trim($actorName);
+    $update->bindValue(':delivered_by', $actorName !== '' ? $actorName : null, $actorName !== '' ? PDO::PARAM_STR : PDO::PARAM_NULL);
+    $update->bindValue(':id', $id, PDO::PARAM_INT);
+    help_support_bind_scope($update, $scope);
+    try {
+        help_support_status_history_seed($conn, $id);
+    } catch (Throwable $e) {
+        error_log('help_support_mark_delivered history: ' . $e->getMessage());
+    }
+    $update->execute();
+    if ($update->rowCount() < 1) {
+        return $failed;
+    }
+
+    try {
+        help_support_status_history_insert($conn, $id, 'delivered', $remarks, $actorName, '');
+    } catch (Throwable $e) {
+        error_log('help_support_mark_delivered history: ' . $e->getMessage());
+    }
+
+    help_support_notify_creator_delivered($conn, $row, $remarks);
+    $email = help_support_send_delivery_email($conn, $row, $remarks, $actorUserId);
+
+    return [
+        'ok' => true,
+        'error' => '',
+        'email_sent' => $email['sent'],
+        'email_note' => $email['note'],
+    ];
+}
+
+function help_support_notify_creator_delivered(PDO $conn, array $row, string $remarks): void
+{
+    require_once __DIR__ . '/notification_helpers.php';
+
+    $creator = help_support_creator_user($conn, (string) ($row['created_by'] ?? ''));
+    if ($creator === null) {
+        return;
+    }
+
+    $titleText = trim((string) ($row['title'] ?? ''));
+    $label = $titleText !== '' ? $titleText : ('#' . (int) ($row['id'] ?? 0));
+    $message = 'Your Help & Support inquiry "' . $label . '" has been delivered.';
+    $remarks = trim($remarks);
+    if ($remarks !== '') {
+        $message .= ' Remarks: ' . $remarks;
+    }
+
+    notification_create(
+        $conn,
+        (int) $creator['id'],
+        'Help & Support Delivered',
+        $message,
+        'help-support',
+        (int) ($row['id'] ?? 0)
+    );
+}
+
+/**
+ * @return array{sent: bool, note: string}
+ */
+function help_support_send_delivery_email(PDO $conn, array $row, string $remarks, int $actorUserId): array
+{
+    require_once __DIR__ . '/outlook_email_helpers.php';
+
+    $creator = help_support_creator_user($conn, (string) ($row['created_by'] ?? ''));
+    if ($creator === null) {
+        return ['sent' => false, 'note' => 'The inquiry creator does not have an email address.'];
+    }
+    $toEmail = trim((string) ($creator['email'] ?? ''));
+    if ($toEmail === '' || !filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
+        return ['sent' => false, 'note' => 'The inquiry creator does not have an email address.'];
+    }
+
+    $fromEmail = outlook_email_address_for_user($conn, $actorUserId);
+    if ($fromEmail === '' || !filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) {
+        return ['sent' => false, 'note' => 'No Outlook email address is configured for your user.'];
+    }
+
+    $actorStmt = $conn->prepare('
+        SELECT name
+        FROM user_master
+        WHERE id = :id
+          AND deleted_at IS NULL
+        LIMIT 1
+    ');
+    $actorStmt->bindValue(':id', $actorUserId, PDO::PARAM_INT);
+    $actorStmt->execute();
+    $fromName = trim((string) $actorStmt->fetchColumn());
+    if ($fromName === '') {
+        $fromName = 'Help & Support';
+    }
+
+    $inquiryTitle = trim((string) ($row['title'] ?? ''));
+    $creatorName = trim((string) ($creator['name'] ?? ''));
+    $lines = [
+        'Hello ' . ($creatorName !== '' ? $creatorName : 'there') . ',',
+        '',
+        'Your Help & Support inquiry has been delivered.',
+        '',
+        'Title: ' . ($inquiryTitle !== '' ? $inquiryTitle : '-'),
+        'Category: ' . help_support_category_label((string) ($row['category'] ?? '')),
+    ];
+    $remarks = trim($remarks);
+    if ($remarks !== '') {
+        $lines[] = 'Remarks: ' . $remarks;
+    }
+    $lines[] = '';
+    $lines[] = 'This message was sent from the Outlook email address configured for the sender.';
+
+    $fromEmail = str_replace(["\r", "\n"], '', $fromEmail);
+    $fromName = str_replace(["\r", "\n"], '', $fromName);
+    $headers = 'From: ' . $fromName . ' <' . $fromEmail . ">\r\n"
+        . 'Reply-To: ' . $fromEmail . "\r\n"
+        . 'Content-Type: text/plain; charset=UTF-8';
+    $sent = (bool) @mail($toEmail, 'Help & Support inquiry delivered', implode("\r\n", $lines), $headers);
+
+    return [
+        'sent' => $sent,
+        'note' => $sent ? '' : 'The delivery email could not be sent.',
+    ];
+}
+
+function help_support_history_person_label(array $record): string
+{
+    $name = trim((string) ($record['added_by_name'] ?? ''));
+    if ($name !== '') {
+        return $name;
+    }
+
+    $username = trim((string) ($record['created_by'] ?? ''));
+
+    return $username !== '' ? $username : '-';
+}
+
+function help_support_status_history_insert(
+    PDO $conn,
+    int $helpSupportId,
+    string $status,
+    string $remarks,
+    string $updatedBy,
+    string $updatedAt
+): void {
+    if ($helpSupportId <= 0) {
+        return;
+    }
+
+    help_support_ensure_schema($conn);
+    $stmt = $conn->prepare('
+        INSERT INTO help_support_status_history (
+            help_support_id, status, remarks, updated_by, updated_at
+        ) VALUES (
+            :help_support_id, :status, :remarks, :updated_by, COALESCE(:updated_at, CURRENT_TIMESTAMP)
+        )
+    ');
+    $stmt->bindValue(':help_support_id', $helpSupportId, PDO::PARAM_INT);
+    $stmt->bindValue(':status', $status);
+    $remarks = trim($remarks);
+    $stmt->bindValue(':remarks', $remarks !== '' ? $remarks : null, $remarks !== '' ? PDO::PARAM_STR : PDO::PARAM_NULL);
+    $updatedBy = trim($updatedBy);
+    $stmt->bindValue(':updated_by', $updatedBy !== '' ? $updatedBy : null, $updatedBy !== '' ? PDO::PARAM_STR : PDO::PARAM_NULL);
+    $updatedAt = trim($updatedAt);
+    $stmt->bindValue(':updated_at', $updatedAt !== '' ? $updatedAt : null, $updatedAt !== '' ? PDO::PARAM_STR : PDO::PARAM_NULL);
+    $stmt->execute();
+}
+
+/**
+ * @return array<int, array{status: string, remarks: string, updated_by: string, updated_at: string}>
+ */
+function help_support_status_events_from_record(array $record): array
+{
+    $events = [[
+        'status' => 'pending',
+        'remarks' => '',
+        'updated_by' => help_support_history_person_label($record),
+        'updated_at' => (string) ($record['created_at'] ?? ''),
+    ]];
+
+    $status = strtolower(trim((string) ($record['approval_status'] ?? 'pending')));
+    $approvedAt = trim((string) ($record['approved_at'] ?? ''));
+    if ($approvedAt !== '' && in_array($status, ['approved', 'rejected', 'delivered'], true)) {
+        $events[] = [
+            'status' => $status === 'rejected' ? 'rejected' : 'approved',
+            'remarks' => trim((string) ($record['approval_remarks'] ?? '')),
+            'updated_by' => trim((string) ($record['approved_by'] ?? '')),
+            'updated_at' => $approvedAt,
+        ];
+    }
+
+    $deliveredAt = trim((string) ($record['delivered_at'] ?? ''));
+    if ($status === 'delivered' || $deliveredAt !== '') {
+        $events[] = [
+            'status' => 'delivered',
+            'remarks' => trim((string) ($record['delivery_remarks'] ?? '')),
+            'updated_by' => trim((string) ($record['delivered_by'] ?? '')),
+            'updated_at' => $deliveredAt,
+        ];
+    }
+
+    return $events;
+}
+
+function help_support_status_history_seed(PDO $conn, int $helpSupportId): void
+{
+    if ($helpSupportId <= 0) {
+        return;
+    }
+
+    help_support_ensure_schema($conn);
+    $countStmt = $conn->prepare('
+        SELECT COUNT(*)
+        FROM help_support_status_history
+        WHERE help_support_id = :id
+    ');
+    $countStmt->bindValue(':id', $helpSupportId, PDO::PARAM_INT);
+    $countStmt->execute();
+    if ((int) $countStmt->fetchColumn() > 0) {
+        return;
+    }
+
+    $stmt = $conn->prepare('
+        SELECT
+            h.id,
+            h.created_by,
+            h.created_at,
+            h.approval_status,
+            h.approval_remarks,
+            h.approved_by,
+            h.approved_at,
+            h.delivery_remarks,
+            h.delivered_by,
+            h.delivered_at,
+            um.name AS added_by_name
+        FROM help_support h
+        LEFT JOIN user_master um
+            ON TRIM(um.username) = TRIM(h.created_by)
+           AND um.deleted_at IS NULL
+        WHERE h.id = :id
+          AND h.deleted_at IS NULL
+        LIMIT 1
+    ');
+    $stmt->bindValue(':id', $helpSupportId, PDO::PARAM_INT);
+    $stmt->execute();
+    $record = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$record) {
+        return;
+    }
+
+    foreach (help_support_status_events_from_record($record) as $event) {
+        help_support_status_history_insert(
+            $conn,
+            $helpSupportId,
+            (string) $event['status'],
+            (string) $event['remarks'],
+            (string) $event['updated_by'],
+            (string) $event['updated_at']
+        );
+    }
+}
+
+/**
+ * @return array<int, array{status: string, remarks: string, updated_by: string, updated_at: string}>
+ */
+function help_support_status_history(PDO $conn, array $record): array
+{
+    $helpSupportId = (int) ($record['id'] ?? 0);
+    if ($helpSupportId <= 0) {
+        return help_support_status_events_from_record($record);
+    }
+
+    help_support_ensure_schema($conn);
+    $stmt = $conn->prepare('
+        SELECT status, remarks, updated_by, updated_at
+        FROM help_support_status_history
+        WHERE help_support_id = :id
+        ORDER BY updated_at ASC, id ASC
+    ');
+    $stmt->bindValue(':id', $helpSupportId, PDO::PARAM_INT);
+    $stmt->execute();
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    if ($rows === []) {
+        return help_support_status_events_from_record($record);
+    }
+
+    $events = [];
+    foreach ($rows as $row) {
+        $events[] = [
+            'status' => (string) ($row['status'] ?? ''),
+            'remarks' => trim((string) ($row['remarks'] ?? '')),
+            'updated_by' => trim((string) ($row['updated_by'] ?? '')),
+            'updated_at' => (string) ($row['updated_at'] ?? ''),
+        ];
+    }
+
+    return $events;
 }

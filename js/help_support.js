@@ -101,7 +101,7 @@ function initHelpSupportDatatable() {
         return column.data === 'created_at';
     });
 
-    return $table.DataTable({
+    const table = $table.DataTable({
         processing: true,
         serverSide: true,
         ajax: {
@@ -117,6 +117,23 @@ function initHelpSupportDatatable() {
             zeroRecords: 'No matching Help & Support items found.'
         }
     });
+
+    document.getElementById('exportHelpSupportExcel')?.addEventListener('click', function () {
+        const params = new URLSearchParams();
+        const search = table.search();
+        if (search) {
+            params.set('search', search);
+        }
+        const order = table.order();
+        if (order.length && columns[order[0][0]] && columns[order[0][0]].data) {
+            params.set('order_column', columns[order[0][0]].data);
+            params.set('order_dir', order[0][1] === 'asc' ? 'asc' : 'desc');
+        }
+        const query = params.toString();
+        window.location.href = 'export_help_support.php' + (query ? '?' + query : '');
+    });
+
+    return table;
 }
 
 function showHelpSupportCurrentFile(record) {
@@ -205,6 +222,63 @@ function bootHelpSupportPage() {
     document.getElementById('openHelpSupportForm')?.addEventListener('click', function () {
         resetHelpSupportForm();
         openHelpSupportFormPanel();
+    });
+
+    const deliverModalEl = document.getElementById('helpSupportDeliverModal');
+    const deliverModal = deliverModalEl && typeof bootstrap !== 'undefined'
+        ? new bootstrap.Modal(deliverModalEl)
+        : null;
+
+    document.addEventListener('click', function (e) {
+        const deliverBtn = e.target.closest('.deliver-help-support-btn');
+        if (!deliverBtn || !deliverModal) {
+            return;
+        }
+        const deliverId = document.getElementById('helpSupportDeliverId');
+        const deliverRemarks = document.getElementById('helpSupportDeliverRemarks');
+        if (deliverId) {
+            deliverId.value = deliverBtn.getAttribute('data-id') || '';
+        }
+        if (deliverRemarks) {
+            deliverRemarks.value = '';
+            deliverRemarks.classList.remove('is-invalid');
+        }
+        const deliverRemarksError = document.getElementById('helpSupportDeliverRemarksError');
+        if (deliverRemarksError) {
+            deliverRemarksError.style.display = 'none';
+        }
+        deliverModal.show();
+    });
+
+    document.getElementById('helpSupportDeliverForm')?.addEventListener('submit', function (e) {
+        const deliverRemarks = document.getElementById('helpSupportDeliverRemarks');
+        const deliverRemarksError = document.getElementById('helpSupportDeliverRemarksError');
+        if (!deliverRemarks || deliverRemarks.value.trim() !== '') {
+            if (deliverRemarks) {
+                deliverRemarks.classList.remove('is-invalid');
+            }
+            if (deliverRemarksError) {
+                deliverRemarksError.style.display = 'none';
+            }
+            return;
+        }
+        e.preventDefault();
+        deliverRemarks.classList.add('is-invalid');
+        if (deliverRemarksError) {
+            deliverRemarksError.style.display = 'block';
+        }
+        deliverRemarks.focus();
+    });
+
+    document.getElementById('helpSupportDeliverRemarks')?.addEventListener('input', function () {
+        if (this.value.trim() === '') {
+            return;
+        }
+        this.classList.remove('is-invalid');
+        const deliverRemarksError = document.getElementById('helpSupportDeliverRemarksError');
+        if (deliverRemarksError) {
+            deliverRemarksError.style.display = 'none';
+        }
     });
 
     document.addEventListener('click', function (e) {

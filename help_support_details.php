@@ -59,29 +59,67 @@ if (!$record) {
 
             record_details_section_start(1, 'Item Details', 'Category, description, quantity, and resource');
             record_details_field('Category', help_support_category_label((string) ($record['category'] ?? '')), 'col-md-4');
-            record_details_field('Title', rbac_display_value($record['title'] ?? ''), 'col-md-5');
-            record_details_field('Qty', (string) (int) ($record['qty'] ?? 0), 'col-md-3');
+            record_details_field('Title', rbac_display_value($record['title'] ?? ''), 'col-md-4');
+            record_details_field('Qty', (string) (int) ($record['qty'] ?? 0), 'col-md-4');
             $approvalStatus = (string) ($record['approval_status'] ?? 'pending');
             record_details_field('Status', help_support_status_label($approvalStatus), 'col-md-4');
-            if ($approvalStatus === 'approved' || $approvalStatus === 'rejected') {
-                $decisionAtLabel = $approvalStatus === 'approved' ? 'Approval At' : 'Rejected At';
-                record_details_field($decisionAtLabel, rbac_format_datetime($record['approved_at'] ?? null), 'col-md-4');
-            }
+            record_details_field('Approved By', help_support_approval_user_label($record), 'col-md-4');
+            //record_details_field('Approval At', rbac_format_datetime($record['approved_at'] ?? null), 'col-md-4');
+            //record_details_field('Deliver At', rbac_format_datetime($record['delivered_at'] ?? null), 'col-md-4');
             $approvalRemarks = trim((string) ($record['approval_remarks'] ?? ''));
             if ($approvalRemarks !== '') {
-                $remarksLabel = (string) ($record['approval_status'] ?? '') === 'approved'
-                    ? 'Approval Remarks'
-                    : 'Reject Remarks';
+                $remarksLabel = (string) ($record['approval_status'] ?? '') === 'rejected'
+                    ? 'Reject Remarks'
+                    : 'Approval Remarks';
                 record_details_field($remarksLabel, $approvalRemarks, 'col-12', true);
             }
-            if (help_support_can_view_all()) {
-                record_details_field('Added By', help_support_added_by_label($record), 'col-md-4');
-            }
+            record_details_field('Deliver Remarks', trim((string) ($record['delivery_remarks'] ?? '')), 'col-12', true);
+            // if (help_support_can_view_all()) {
+            //     record_details_field('Added By', help_support_added_by_label($record), 'col-md-4');
+            // }
             record_details_field('Description', (string) ($record['description'] ?? ''), 'col-12', true);
             record_details_field('Attachment', help_support_resource_html($record), 'col-12', false, true);
             record_details_section_end();
 
-            record_details_section_start(2, 'Audit Trail', 'Creation and update history', true);
+            record_details_section_start(2, 'Status & Remarks History', 'Status updates with remarks, updated by, and date/time');
+            ?>
+            <div class="col-12">
+                <div class="hs-status-history">
+                    <table class="hs-status-history__table">
+                        <thead>
+                            <tr>
+                                <th>Status</th>
+                                <th>Remarks</th>
+                                <th>Updated By</th>
+                                <th>Date/Time</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach (help_support_status_history($obconn, $record) as $historyRow) {
+                                $historyStatus = strtolower(trim((string) ($historyRow['status'] ?? 'pending')));
+                                if (!in_array($historyStatus, ['pending', 'approved', 'rejected', 'delivered'], true)) {
+                                    $historyStatus = 'pending';
+                                }
+                            ?>
+                            <tr>
+                                <td data-label="Status">
+                                    <span class="hs-status-history__badge hs-status-history__badge--delivered">
+                                        <?php echo record_details_escape(help_support_status_label($historyStatus)); ?>
+                                    </span>
+                                </td>
+                                <td data-label="Remarks"><?php echo nl2br(record_details_escape(record_details_display_value((string) ($historyRow['remarks'] ?? '')))); ?></td>
+                                <td data-label="Updated By"><?php echo record_details_escape(record_details_display_value((string) ($historyRow['updated_by'] ?? ''))); ?></td>
+                                <td data-label="Date/Time"><?php echo record_details_escape(rbac_format_datetime($historyRow['updated_at'] ?? null)); ?></td>
+                            </tr>
+                            <?php } ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <?php
+            record_details_section_end();
+
+            record_details_section_start(3, 'Audit Trail', 'Creation and update history', true);
             record_details_field('Created By', help_support_added_by_label($record), 'col-md-6');
             record_details_field('Created At', rbac_format_datetime($record['created_at'] ?? null), 'col-md-6');
             record_details_section_end();

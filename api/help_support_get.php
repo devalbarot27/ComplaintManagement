@@ -28,9 +28,9 @@ if ($row === null) {
 }
 
 $approvalStatus = (string) ($row['approval_status'] ?? 'pending');
-if ($approvalStatus === 'approved' || $approvalStatus === 'rejected') {
+if (in_array($approvalStatus, ['approved', 'rejected', 'delivered'], true)) {
     http_response_code(403);
-    echo json_encode(['error' => 'Approved or rejected Help & Support items cannot be edited.'], JSON_UNESCAPED_UNICODE);
+    echo json_encode(['error' => 'Approved, rejected, or delivered Help & Support items cannot be edited.'], JSON_UNESCAPED_UNICODE);
     exit;
 }
 

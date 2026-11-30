@@ -20,6 +20,27 @@ $success_message = '';
 $error_message = '';
 $createdBy = current_username();
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['deliver_help_support'])) {
+    $recordId = (int) ($_POST['record_id'] ?? 0);
+    $remarks = trim((string) ($_POST['delivery_remarks'] ?? ''));
+    $result = help_support_mark_delivered(
+        $obconn,
+        $recordId,
+        $remarks,
+        (int) current_user_id($obconn),
+        current_assignee_name()
+    );
+    if (empty($result['ok'])) {
+        $error_message = (string) ($result['error'] ?? 'This inquiry is not approved.');
+    } else {
+        $success_message = 'Help & Support item marked as delivered.';
+        $emailNote = trim((string) ($result['email_note'] ?? ''));
+        if ($emailNote !== '') {
+            $success_message .= ' ' . $emailNote;
+        }
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_help_support'])) {
     $recordId = (int) ($_POST['record_id'] ?? 0);
     $data = help_support_from_post($_POST);
@@ -42,8 +63,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_help_support']
 
         if ($isEdit && $existing === null) {
             $error_message = 'Record not found or already deleted.';
-        } elseif ($isEdit && in_array((string) ($existing['approval_status'] ?? ''), ['approved', 'rejected'], true)) {
-            $error_message = 'Approved or rejected Help & Support items cannot be edited.';
+        } elseif ($isEdit && in_array((string) ($existing['approval_status'] ?? ''), ['approved', 'rejected', 'delivered'], true)) {
+            $error_message = 'Approved, rejected, or delivered Help & Support items cannot be edited.';
         } elseif ($uploadError !== null) {
             $error_message = $uploadError;
         } else {
@@ -254,6 +275,12 @@ $categoryOptions = outlook_email_configured_categories($obconn);
             <div class="booking-card">
                 <div class="booking-header">
                     <div class="booking-title">Help &amp; Support List</div>
+                    <div class="booking-actions">
+                        <button type="button" class="add-item-btn btn-sm" id="exportHelpSupportExcel">
+                            <i class="bi bi-file-earmark-excel"></i>
+                            Export to Excel
+                        </button>
+                    </div>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-hover booking-table w-100" id="helpSupportTable">
@@ -275,6 +302,30 @@ $categoryOptions = outlook_email_configured_categories($obconn);
                         <tbody></tbody>
                     </table>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="helpSupportDeliverModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form method="POST" id="helpSupportDeliverForm" novalidate>
+                    <div class="modal-header">
+                        <h5 class="modal-title">Deliver</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <input type="hidden" name="deliver_help_support" value="1">
+                        <input type="hidden" name="record_id" id="helpSupportDeliverId" value="">
+                        <label class="form-label" for="helpSupportDeliverRemarks">Remarks <span class="text-danger">*</span></label>
+                        <textarea class="form-control" name="delivery_remarks" id="helpSupportDeliverRemarks" rows="4" maxlength="4000" placeholder="Enter remarks"></textarea>
+                        <div id="helpSupportDeliverRemarksError" class="text-danger small mt-1" style="display:none;">Remarks are required.</div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="cancel-btn" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="submit-btn btn-complaint-primary">Submit</button>
+                    </div>
+                </form>
             </div>
         </div>
     </div>
