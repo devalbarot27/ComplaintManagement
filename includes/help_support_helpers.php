@@ -457,7 +457,7 @@ function help_support_entry_actions(int $id, array $permissions = [], string $ap
     $permissions = help_support_normalize_action_permissions($permissions);
     $encodedId = base64_encode((string) $id);
     $canEditRecord = !in_array($approvalStatus, ['approved', 'rejected', 'delivered'], true);
-    $canDeliver = $approvalStatus === 'approved' && $permissions['view'];
+    $canDeliver = $approvalStatus === 'approved' && $permissions['deliver'];
     $html = '<div class="d-flex gap-1">';
 
     if ($permissions['view']) {
@@ -499,7 +499,7 @@ function help_support_entry_actions(int $id, array $permissions = [], string $ap
 }
 
 /**
- * @return array{view: bool, add: bool, edit: bool, delete: bool}
+ * @return array{view: bool, add: bool, edit: bool, delete: bool, deliver: bool, export_excel: bool}
  */
 function help_support_normalize_action_permissions(array $permissions): array
 {
@@ -508,11 +508,13 @@ function help_support_normalize_action_permissions(array $permissions): array
         'add' => !empty($permissions['add']),
         'edit' => !empty($permissions['edit']),
         'delete' => !empty($permissions['delete']),
+        'deliver' => !empty($permissions['deliver']),
+        'export_excel' => !empty($permissions['export_excel']),
     ];
 }
 
 /**
- * @return array{view: bool, add: bool, edit: bool, delete: bool}
+ * @return array{view: bool, add: bool, edit: bool, delete: bool, deliver: bool, export_excel: bool}
  */
 function help_support_action_permissions(PDO $conn): array
 {
@@ -524,6 +526,8 @@ function help_support_action_permissions(PDO $conn): array
         'add' => rbac_user_can($conn, 'help-support', 'add'),
         'edit' => rbac_user_can($conn, 'help-support', 'edit'),
         'delete' => rbac_user_can($conn, 'help-support', 'delete'),
+        'deliver' => rbac_user_can($conn, 'help-support', 'deliver'),
+        'export_excel' => rbac_user_can($conn, 'help-support', 'export-excel'),
     ]);
 }
 
@@ -559,7 +563,47 @@ function help_support_ensure_rbac(PDO $conn): void
         help_support_grant_default_permissions($conn);
     }
 
+    help_support_ensure_extra_permission(
+        $conn,
+        'deliver',
+        'Deliver',
+        'Deliver approved Help & Support items'
+    );
+    help_support_ensure_extra_permission(
+        $conn,
+        'export-excel',
+        'Export Excel',
+        'Export Help & Support items to Excel'
+    );
+
     $done = true;
+}
+
+function help_support_ensure_extra_permission(PDO $conn, string $slug, string $name, string $description): void
+{
+    require_once __DIR__ . '/permission_helpers.php';
+
+    $stmt = $conn->prepare('
+        SELECT id
+        FROM modules
+        WHERE LOWER(TRIM(module_slug)) = :module_slug
+          AND deleted_at IS NULL
+        LIMIT 1
+    ');
+    $stmt->bindValue(':module_slug', 'help-support');
+    $stmt->execute();
+    $moduleId = (int) $stmt->fetchColumn();
+    if ($moduleId <= 0 || permission_slug_exists($conn, $moduleId, $slug)) {
+        return;
+    }
+
+    permission_insert($conn, [
+        'module_id' => $moduleId,
+        'permission_name' => $name,
+        'permission_slug' => $slug,
+        'description' => $description,
+        'status' => 'active',
+    ], 'system');
 }
 
 function help_support_grant_default_permissions(PDO $conn): void
@@ -1186,6 +1230,11 @@ function help_support_mark_delivered(
     }
 
     help_support_ensure_schema($conn);
+    if (empty(help_support_action_permissions($conn)['deliver'])) {
+        $failed['error'] = 'Access denied. You do not have permission to deliver Help & Support items.';
+        return $failed;
+    }
+
     $row = help_support_get_by_id($conn, $id);
     if ($row === null || (string) ($row['approval_status'] ?? '') !== 'approved') {
         return $failed;

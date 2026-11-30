@@ -6,6 +6,9 @@ include 'pdo_obconn.php';
 include 'includes/admin_access_helpers.php';
 include 'includes/role_helpers.php';
 include 'includes/role_permission_helpers.php';
+include 'includes/help_support_helpers.php';
+
+help_support_ensure_rbac($obconn);
 
 require_system_admin($obconn);
 

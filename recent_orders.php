@@ -74,13 +74,12 @@ button.btn.btn-repush:disabled,
                         <div class="card-body">
                             <div class="page-header mb-3">
                                 <div class="header-flex">
-                                    <!-- <button id="btnExcel"
-                                        class="add-item-btn btn-sm<?php echo $canExportRecentOrders ? '' : ' d-none'; ?>"
-                                        onclick="window.location.href='exportOrders.php'">
+                                    <?php if ($canExportRecentOrders) { ?>
+                                    <button id="btnExcel" type="button" class="add-item-btn btn-sm">
                                         <i class="fa fa-file-excel"></i>
-                                        Export Excel
-                                    </button> -->
-
+                                        Export to Excel
+                                    </button>
+                                    <?php } ?>
                                 </div>
                             </div>
                             <!-- TABLE -->
@@ -218,6 +217,24 @@ button.btn.btn-repush:disabled,
         if (recentOrderRefNo !== '') {
             table.search(recentOrderRefNo).draw();
         }
+
+        $('#btnExcel').on('click', function () {
+            var params = new URLSearchParams();
+            var search = table.search() || '';
+            if (search !== '') {
+                params.set('search', search);
+            }
+            var order = table.order();
+            if (order.length) {
+                var dataKey = table.column(order[0][0]).dataSrc();
+                if (typeof dataKey === 'string' && dataKey !== '' && dataKey !== 'lines') {
+                    params.set('order_column', dataKey);
+                    params.set('order_dir', order[0][1] === 'asc' ? 'asc' : 'desc');
+                }
+            }
+            var query = params.toString();
+            window.location.href = 'export_recent_orders.php' + (query ? '?' + query : '');
+        });
     });
 
     function openLineItems(orderNo) {

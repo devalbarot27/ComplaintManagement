@@ -10,6 +10,11 @@ admin_ensure_session_role($obconn);
 help_support_ensure_schema($obconn);
 help_support_require_page_access($obconn);
 
+if (empty(help_support_action_permissions($obconn)['export_excel'])) {
+    header('Location: access_denied.php');
+    exit;
+}
+
 $canViewAll = help_support_can_view_all();
 $scope = help_support_visibility_sql('h');
 

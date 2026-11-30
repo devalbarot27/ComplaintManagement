@@ -15,6 +15,7 @@ help_support_require_page_access($obconn);
 $helpSupportPermissions = help_support_action_permissions($obconn);
 $canAdd = $helpSupportPermissions['add'];
 $canEdit = $helpSupportPermissions['edit'];
+$canExport = $helpSupportPermissions['export_excel'];
 
 $success_message = '';
 $error_message = '';
@@ -122,6 +123,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_help_support']
                         }
                     }
                 }
+
+                $_SESSION['success_message'] = $success_message;
+                header('Location: help_support.php');
+                exit;
             } catch (Throwable $e) {
                 if ($stored !== null) {
                     help_support_delete_stored_file($stored['attachment_path']);
@@ -275,12 +280,14 @@ $categoryOptions = outlook_email_configured_categories($obconn);
             <div class="booking-card">
                 <div class="booking-header">
                     <div class="booking-title">Help &amp; Support List</div>
+                    <?php if ($canExport) { ?>
                     <div class="booking-actions">
                         <button type="button" class="add-item-btn btn-sm" id="exportHelpSupportExcel">
                             <i class="bi bi-file-earmark-excel"></i>
                             Export to Excel
                         </button>
                     </div>
+                    <?php } ?>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-hover booking-table w-100" id="helpSupportTable">

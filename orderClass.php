@@ -5300,13 +5300,28 @@ class orderClass
         )";
     }
 
-    public function getRecentOrders()
+    public function exportRecentOrders(string $search, string $orderColumn, string $orderDir): array
     {
+        $result = $this->getRecentOrders([
+            'search' => $search,
+            'order_column' => $orderColumn,
+            'order_dir' => $orderDir,
+        ]);
+
+        return is_array($result) ? $result : ['show_added_by' => false, 'rows' => []];
+    }
+
+    public function getRecentOrders(?array $exportRequest = null)
+    {
+        $isExport = $exportRequest !== null;
+
         try {
             $draw   = isset($_POST['draw']) ? (int)$_POST['draw'] : 0;
             $start  = isset($_POST['start']) ? (int)$_POST['start'] : 0;
             $length = isset($_POST['length']) ? (int)$_POST['length'] : 10;
-            $search = $_POST['search']['value'] ?? '';
+            $search = $isExport
+                ? trim((string) ($exportRequest['search'] ?? ''))
+                : ($_POST['search']['value'] ?? '');
             $where = '';
             $params = [];
 
@@ -5506,15 +5521,20 @@ class orderClass
             $countStmt->execute();
             $filteredRecords = (int) $countStmt->fetchColumn();
 
-            $orderColumnIndex = (int) ($_POST['order'][0]['column'] ?? -1);
-            $orderDir = (
-                isset($_POST['order'][0]['dir'])
-                && strtolower((string) $_POST['order'][0]['dir']) === 'asc'
-            ) ? 'ASC' : 'DESC';
-            $postedColumns = $_POST['columns'] ?? [];
-            $orderDataKey = is_array($postedColumns[$orderColumnIndex] ?? null)
-                ? trim((string) ($postedColumns[$orderColumnIndex]['data'] ?? 'order_date'))
-                : 'order_date';
+            if ($isExport) {
+                $orderDir = strtolower((string) ($exportRequest['order_dir'] ?? 'desc')) === 'asc' ? 'ASC' : 'DESC';
+                $orderDataKey = trim((string) ($exportRequest['order_column'] ?? 'order_date'));
+            } else {
+                $orderColumnIndex = (int) ($_POST['order'][0]['column'] ?? -1);
+                $orderDir = (
+                    isset($_POST['order'][0]['dir'])
+                    && strtolower((string) $_POST['order'][0]['dir']) === 'asc'
+                ) ? 'ASC' : 'DESC';
+                $postedColumns = $_POST['columns'] ?? [];
+                $orderDataKey = is_array($postedColumns[$orderColumnIndex] ?? null)
+                    ? trim((string) ($postedColumns[$orderColumnIndex]['data'] ?? 'order_date'))
+                    : 'order_date';
+            }
 
             $orderSqlMap = [
                 'ref_no' => 'recent_orders.refno',
@@ -5565,8 +5585,10 @@ class orderClass
                     ORDER BY a.refno DESC, a.indent_date DESC
                 ) AS recent_orders
                 ORDER BY {$orderExpr} {$orderDir} NULLS LAST, recent_orders.refno DESC
-                LIMIT :length OFFSET :start
             ";
+            if (!$isExport) {
+                $sql .= ' LIMIT :length OFFSET :start';
+            }
             $stmt = $this->obconn->prepare($sql);
             if (!$seeAll) {
                 $stmt->bindParam(':createdBy', $this->customer_code, PDO::PARAM_STR);
@@ -5577,8 +5599,10 @@ class orderClass
             foreach ($params as $key => $value) {
                 $stmt->bindValue($key, $value);
             }
-            $stmt->bindValue(':length', $length, PDO::PARAM_INT);
-            $stmt->bindValue(':start', $start, PDO::PARAM_INT);
+            if (!$isExport) {
+                $stmt->bindValue(':length', $length, PDO::PARAM_INT);
+                $stmt->bindValue(':start', $start, PDO::PARAM_INT);
+            }
             $stmt->execute();
             $data = [];
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
@@ -5586,7 +5610,6 @@ class orderClass
                 $orderNumber = trim((string) ($row['order_number'] ?? ''));
                 $orderCuno = trim((string) ($row['cuno'] ?? $this->userId));
                 $approvalStatus = (string) ($row['approval_status'] ?? '');
-                $orderStatus = $this->resolveRecentOrderStatus($orderNumber, $orderCuno, $approvalStatus);
                 $orderStatusLabel = $this->resolveRecentOrderStatusLabel($orderNumber, $orderCuno, $approvalStatus);
                 $orderDateRaw = $row['order_date'] ?? $row['indent_date'] ?? null;
                 $orderTimeRaw = $row['order_time'] ?? null;
@@ -5594,31 +5617,63 @@ class orderClass
                     ? date('d M Y', strtotime((string) $orderDateRaw))
                     : '-';
 
-                $safeRef = htmlspecialchars($refno, ENT_QUOTES, 'UTF-8');
-                $linesHtml = ' <a href="recent_order_details.php?refno='
-                    . urlencode($refno)
-                    . '" class="btn btn-sm btn-outline-dark mt-2" title="View">'
-                    . '<i class="fa fa-eye"></i></a>';
+                $orderStatus = '';
+                $linesHtml = '';
+                if (!$isExport) {
+                    $orderStatus = $this->resolveRecentOrderStatus($orderNumber, $orderCuno, $approvalStatus);
+                    $safeRef = htmlspecialchars($refno, ENT_QUOTES, 'UTF-8');
+                    $linesHtml = ' <a href="recent_order_details.php?refno='
+                        . urlencode($refno)
+                        . '" class="btn btn-sm btn-outline-dark mt-2" title="View">'
+                        . '<i class="fa fa-eye"></i></a>';
 
-                if ( !in_array($approvalStatus, ['approved', 'rejected'], true) && $this->canShowRecentOrderRepush(
-                    $orderNumber,
-                    $orderStatusLabel,
-                    $orderDateRaw,
-                    $orderTimeRaw,
-                    $approvalStatus
-                )) {
-                    $cooldownUntil = $this->resolveRecentOrderRepushCooldownUntil($row['ediprocessdt'] ?? null);
-                    $disabledAttr = $cooldownUntil !== null ? ' disabled' : '';
-                    $untilAttr = $cooldownUntil !== null
-                        ? ' data-repush-until="' . (int) $cooldownUntil . '"'
-                        : '';
-                    $linesHtml .= ' <button type="button" class="btn btn-sm btn-outline-dark mt-2 btn-repush"'
-                        . $disabledAttr . $untilAttr
-                        . ' title="Re-Push" onclick="rePushOrder(\'' . $safeRef . '\', this)">'
-                        . '<i class="fa fa-refresh"></i></button>';
+                    if ( !in_array($approvalStatus, ['approved', 'rejected'], true) && $this->canShowRecentOrderRepush(
+                        $orderNumber,
+                        $orderStatusLabel,
+                        $orderDateRaw,
+                        $orderTimeRaw,
+                        $approvalStatus
+                    )) {
+                        $cooldownUntil = $this->resolveRecentOrderRepushCooldownUntil($row['ediprocessdt'] ?? null);
+                        $disabledAttr = $cooldownUntil !== null ? ' disabled' : '';
+                        $untilAttr = $cooldownUntil !== null
+                            ? ' data-repush-until="' . (int) $cooldownUntil . '"'
+                            : '';
+                        $linesHtml .= ' <button type="button" class="btn btn-sm btn-outline-dark mt-2 btn-repush"'
+                            . $disabledAttr . $untilAttr
+                            . ' title="Re-Push" onclick="rePushOrder(\'' . $safeRef . '\', this)">'
+                            . '<i class="fa fa-refresh"></i></button>';
+                    }
                 }
 
                 $customerName = trim((string) ($row['customer_name'] ?? ''));
+                if ($isExport) {
+                    $approvalKey = strtolower(trim($approvalStatus));
+                    $exportRow = [
+                        'ref_no' => $refno !== '' ? $refno : '-',
+                        'customer_name' => $customerName !== '' ? $customerName : '-',
+                        'order_no' => $row['order_number'] ?? '-',
+                        'category' => $row['order_category'] ?? '-',
+                        'order_type' => trim((string) ($row['order_type'] ?? '')) !== ''
+                            ? (string) $row['order_type']
+                            : 'Units',
+                        'po_number' => $row['pono'] ?? '-',
+                        'payment_term' => $row['pay_desc'] ?? '100% Advance',
+                        'transporter' => $row['transporter'] ?? '-',
+                        'order_status' => $orderStatusLabel,
+                        'approval_status' => ($approvalKey === '' || $approvalKey === 'not_required')
+                            ? '-'
+                            : order_approval_status_label($approvalKey),
+                        'order_date' => $orderDateFormatted,
+                    ];
+                    if ($showAddedBy) {
+                        $addedBy = trim((string) ($row['added_by_name'] ?? ''));
+                        $exportRow['added_by'] = $addedBy !== '' ? $addedBy : '-';
+                    }
+                    $data[] = $exportRow;
+                    continue;
+                }
+
                 $rowData = [
                     'ref_no'           => htmlspecialchars($refno !== '' ? $refno : '-', ENT_QUOTES, 'UTF-8'),
                     'customer_name'    => htmlspecialchars($customerName !== '' ? $customerName : '-', ENT_QUOTES, 'UTF-8'),
@@ -5653,6 +5708,13 @@ class orderClass
 
                 $data[] = $rowData;
             }
+            if ($isExport) {
+                return [
+                    'show_added_by' => $showAddedBy,
+                    'rows' => $data,
+                ];
+            }
+
             return json_encode([
                 'draw'            => $draw,
                 'recordsTotal'    => $totalRecords,
@@ -5661,6 +5723,9 @@ class orderClass
             ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
         } catch (Exception $e) {
             error_log($e->getMessage());
+            if ($isExport) {
+                throw $e;
+            }
             return json_encode([
                 'draw' => 0,
                 'recordsTotal' => 0,
